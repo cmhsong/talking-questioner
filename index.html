@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>말하는 질문자</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🙋%3C/text%3E%3C/svg%3E">
+<meta name="description" content="내용을 입력하면 실사형 3D 질문자가 눈과 입을 움직이며 말하고, 목소리를 파일로 저장합니다.">
+<style>
+  :root {
+    --bg: #f3f1ec; --panel: #ffffff; --ink: #1f2430; --sub: #6a7080; --line: #e2dfd7;
+    --accent: #2f5fd0; --accent-ink: #ffffff; --stage1: #dfe6f2; --stage2: #b9c5da;
+    --ok: #1d7a4a; --warn: #a14a12;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  }
+  .app { display: grid; grid-template-columns: minmax(0, 1fr) 420px; height: 100vh; }
+  .stage {
+    position: relative; min-height: 0; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 30%, var(--stage1), var(--stage2));
+  }
+  #avatar { position: absolute; inset: 0; }
+  .loading {
+    position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+    color: #3b4660; font-weight: 600; pointer-events: none;
+  }
+  .loading[hidden] { display: none; }
+  .bubble {
+    position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%);
+    max-width: min(86%, 720px); max-height: 30%; overflow: auto;
+    padding: 12px 18px; border-radius: 16px; background: rgba(255,255,255,.94);
+    box-shadow: 0 6px 24px rgba(30,40,70,.18); font-size: 1.15rem; text-wrap: pretty;
+  }
+  .bubble[hidden] { display: none; }
+  .views { position: absolute; top: 14px; left: 14px; display: flex; gap: 6px; }
+  .panel {
+    background: var(--panel); border-left: 1px solid var(--line);
+    padding: 18px 20px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px;
+  }
+  h1 { font-size: 1.25rem; margin: 0; }
+  h2 { font-size: .86rem; margin: 0 0 8px; color: var(--sub); font-weight: 700; letter-spacing: .02em; }
+  section { min-width: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font: inherit; font-size: .93rem; padding: 7px 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--line); background: #faf9f6; color: var(--ink);
+  }
+  .chip:hover { border-color: #b9b5aa; }
+  .chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .views .chip { background: rgba(255,255,255,.85); }
+  .views .chip[aria-pressed="true"] { background: var(--ink); }
+  textarea {
+    width: 100%; min-height: 120px; resize: vertical; font: inherit; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: #fdfcfa; color: var(--ink);
+  }
+  textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row > label { font-size: .9rem; color: var(--sub); min-width: 3.2em; }
+  select {
+    font: inherit; font-size: .93rem; padding: 7px 8px; border-radius: 8px;
+    border: 1px solid var(--line); background: #fdfcfa; color: var(--ink); flex: 1; min-width: 0;
+  }
+  input[type=number] { font: inherit; font-size: .93rem; width: 4.6em; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--line); background: #fdfcfa; color: var(--ink); }
+  code { background: #f0ede6; padding: 1px 5px; border-radius: 5px; font-size: .92em; }
+  .turn { position: absolute; top: 14px; right: 14px; padding: 8px 14px; border-radius: 999px; background: rgba(31,36,48,.82); color: #fff; font-size: .95rem; font-variant-numeric: tabular-nums; }
+  .turn[hidden] { display: none; }
+  input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .val { font-variant-numeric: tabular-nums; font-size: .9rem; color: var(--sub); width: 3em; text-align: right; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn {
+    font: inherit; font-weight: 700; padding: 11px 12px; border-radius: 10px; cursor: pointer;
+    border: 1px solid var(--line); background: #faf9f6; color: var(--ink);
+  }
+  .btn.primary { grid-column: 1 / -1; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-size: 1.05rem; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .status { font-size: .9rem; color: var(--sub); min-height: 1.4em; }
+  .status.err { color: var(--warn); }
+  .status.ok { color: var(--ok); }
+  progress { width: 100%; height: 8px; accent-color: var(--accent); }
+  progress[hidden] { display: none; }
+  .note { font-size: .82rem; color: var(--sub); margin: 6px 0 0; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: .93rem; }
+  footer { font-size: .78rem; color: var(--sub); margin-top: auto; }
+  footer a { color: inherit; }
+  @media (max-width: 860px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 46vh auto; height: auto; min-height: 100vh; }
+    .panel { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.186/build/three.module.js/+esm",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186/examples/jsm/",
+    "talkinghead": "./lib/talkinghead/talkinghead.mjs"
+} }
+</script>
+</head>
+<body>
+<div class="app">
+  <div class="stage">
+    <div id="avatar"></div>
+    <div class="loading" id="loading">얼굴을 불러오는 중…</div>
+    <div class="views chips" id="views" role="group" aria-label="화면 구도"></div>
+    <div class="turn" id="turnBadge" hidden></div>
+    <div class="bubble" id="bubble" hidden></div>
+  </div>
+
+  <div class="panel">
+    <h1>말하는 질문자</h1>
+
+    <section>
+      <h2>얼굴</h2>
+      <div class="chips" id="faces" role="group" aria-label="얼굴 선택"></div>
+    </section>
+
+    <section>
+      <h2>감정</h2>
+      <div class="chips" id="moods" role="group" aria-label="감정 선택"></div>
+    </section>
+
+    <section>
+      <h2>동작·시선</h2>
+      <div class="chips" id="gestures"></div>
+      <label class="check" style="margin-top:10px">
+        <input type="checkbox" id="follow" checked> 눈동자가 마우스(손가락)를 따라가기
+      </label>
+    </section>
+
+    <section>
+      <h2>대본 (한 줄이 한 번의 말)</h2>
+      <textarea id="text" placeholder="질문자가 말할 내용을 한 줄에 한 마디씩 입력하세요.">선생님, 질문이 있습니다.
+이 활동은 언제까지 제출하면 되나요?
+(기쁨) 아, 그렇군요. 감사합니다!</textarea>
+      <div class="row" style="margin-top:8px">
+        <label for="turn">넘김</label>
+        <select id="turn">
+          <option value="auto">시간 간격으로 자동</option>
+          <option value="manual">내가 넘기기 (스페이스·다음 버튼)</option>
+        </select>
+        <input type="number" id="gap" min="0" max="120" step="0.5" value="5" aria-label="말 사이 간격(초)">
+        <span class="val" style="width:auto">초</span>
+      </div>
+      <p class="note">말 한 줄이 끝나면 진행자 차례로 보고 기다렸다가 다음 줄을 말합니다. 줄 끝에 <code>[8]</code>을 쓰면 그 줄 뒤에만 8초 기다리고, 줄 앞에 <code>(기쁨)</code>처럼 쓰면 그 줄만 감정이 바뀝니다. <code>[3]</code>만 쓴 줄은 말없이 3초 기다립니다.</p>
+    </section>
+
+    <section>
+      <h2>목소리</h2>
+      <div class="row">
+        <label for="engine">방식</label>
+        <select id="engine">
+          <option value="hq">고품질 음성 (저장 가능)</option>
+          <option value="web">빠른 음성 (기기 내장, 저장 불가)</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:8px" id="voiceRow">
+        <label for="voice">음색</label>
+        <select id="voice"></select>
+        <select id="quality" aria-label="합성 품질" style="flex:0 0 7.5em">
+          <option value="3">빠르게</option>
+          <option value="5" selected>보통</option>
+          <option value="10">정밀하게</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label for="speed">빠르기</label>
+        <input type="range" id="speed" min="0.7" max="1.5" step="0.05" value="1.05">
+        <span class="val" id="speedVal">1.05</span>
+      </div>
+      <p class="note" id="engineNote"></p>
+    </section>
+
+    <section>
+      <div class="actions">
+        <button class="btn primary" id="speak">▶ 대화 시작</button>
+        <button class="btn" id="next" disabled>⏭ 다음 말</button>
+        <button class="btn" id="stop" disabled>■ 멈추기</button>
+        <button class="btn" id="save" disabled style="grid-column:1/-1">⬇ 목소리 저장 (WAV, 간격 포함)</button>
+      </div>
+      <progress id="prog" max="1" value="0" hidden></progress>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <footer>
+      3D 얼굴·움직임: <a href="https://github.com/met4citizen/TalkingHead" target="_blank" rel="noopener">TalkingHead</a> (MIT) ·
+      음성: <a href="https://github.com/supertone-oss-archive/supertonic" target="_blank" rel="noopener">Supertonic 2</a> (OpenRAIL-M) ·
+      예시 아바타는 비상업적 용도 전용입니다.
+    </footer>
+  </div>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
